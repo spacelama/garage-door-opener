@@ -23,15 +23,27 @@ const char* password = "";
 const char* host = "shed";
 
 int led_pin = LED_BUILTIN;
-int led_range = 1000;
+int led_range = 100;
+
+String debug = ""; 
+
+// https://diarmuid.ie/blog/pwm-exponential-led-fading-on-arduino-or-other-platforms/
+float R;
 
 void ledBright(unsigned int val) {
-    analogWrite(led_pin, led_range-val);
+    debug += "ledBright(" + String(val) + ")<br>";
+//    analogWrite(led_pin, led_range-val);
+    debug += "R=" + String(R) + "<br>";
+    int brightness = pow (2, (val / R)) - 1;
+    // Set the LED output to the calculated brightness
+    debug += "AnalogWrite(" + String(led_range-brightness) + ")<br><br>";
+    analogWrite(led_pin, led_range - brightness);
+
 }
-void ledRamp(unsigned int min, unsigned int max, unsigned int duration, unsigned int steps) {
+void ledRamp(int start, int finish, unsigned int duration, unsigned int steps) {
     for (int i=0;i<steps;i++)
     {
-        ledBright(min + (max-min)*i/steps);
+        ledBright(start + (finish-start)*int(i)/int(steps));
         delay(duration/steps);
     }    
 }
@@ -60,6 +72,9 @@ ESP8266WebServer server(80);
 NewPing sonar(trigPin, echoPin, 200);
 
 void setup(void){
+    // Calculate the R variable (only needs to be done once at setup)
+    R = (led_range * log10(2))/(log10(led_range));
+
     pinMode(led_pin, OUTPUT);
     analogWriteRange(led_range);
 
@@ -106,7 +121,7 @@ void setup(void){
     server.begin();
     Serial.println("HTTP server started");
     
-    ledRamp(0,led_range,100,30);
+    ledRamp(0,led_range,80,30);
 
     // Port defaults to 8266
     // ArduinoOTA.setPort(8266);
@@ -120,11 +135,13 @@ void setup(void){
         });
 
     ArduinoOTA.onEnd([]() { // do a fancy thing with our board led at end
-            ledRamp(0,100,1000,30);
-            ledRamp(0,100,1000,30);
-            ledRamp(100,0,2000,30);
+            ledRamp(0,0.8*led_range,1000,30);
+            ledRamp(0,0.8*led_range,1000,30);
+            ledRamp(0.8*led_range,0,2000,30);
         });
     ArduinoOTA.onProgress([](unsigned long int progress, unsigned long int total) {
+            debug += "ArduinoOTA.onProgress(" + String(progress) + ", " + String(total) + ")<br><br>";
+
             Serial.printf("Progress: %u%%\r", (progress / (total / 100)));
             ledBright(progress / (total/ led_range));
 //            ledBright(progress % led_range);
@@ -170,11 +187,12 @@ void distanceData(){
     // Calculating the distance
     distance= (duration*0.034)/2;
     */
-
+    ledBright(led_range);
     distance = sonar.ping_median(5)*0.034/2;
     if (distance < 1) {
         distance = 1000;
     }
+    ledBright(1);
 }
 
 int isOpen() {
@@ -204,11 +222,14 @@ void toggle() {
 void http_open() {
     String content;
     if (!isOpen()) {
+        timeLastClosed = 0;
         content = "opening";
         toggle();
+        ledRamp(0,0.8*led_range,1000,30);
     } else {
         content = "already opened";
-    }        
+    }
+    content += debug; debug="";
     server.send(200, "text/html", content);
 }
 
@@ -218,20 +239,24 @@ void http_close() {
         timeLastClosed = millis()/1000;
         content = "closing";
         toggle();
+        ledRamp(0.8*led_range,0,1000,30);
     } else {
         content = "already closed";
     }        
+    content += debug; debug="";
     server.send(200, "text/html", content);
 }
 
 void http_isopen() {
     String content = String(isOpen());
+    content += debug; debug="";
     server.send(200, "text/html", content);
 }
 
 void http_distance() {
     distanceData();
     String content = String(distance);
+    content += debug; debug="";
     server.send(200, "text/html", content);
 }
 
@@ -241,9 +266,11 @@ void http_toggle() {
         timeLastClosed = millis()/1000;
         content = "closing";
     } else {
+        timeLastClosed = 0;
         content = "opening";
     }
     toggle();
+    content += debug; debug="";
     server.send(200, "text/html", content);
 }
 
@@ -251,6 +278,7 @@ void http_when_closed() {
     String content;
     content = String(timeLastClosed);
 
+    content += debug; debug="";
     server.send(200, "text/html", content);
 }
 
@@ -258,6 +286,7 @@ void http_time() {
     String content;
     content = String(millis()/1000);
 
+    content += debug; debug="";
     server.send(200, "text/html", content);
 }
 
