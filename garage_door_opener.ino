@@ -31,12 +31,12 @@ String debug = "";
 float R;
 
 void ledBright(unsigned int val) {
-    debug += "ledBright(" + String(val) + ")<br>";
+//    debug += "ledBright(" + String(val) + ")<br>";
 //    analogWrite(led_pin, led_range-val);
-    debug += "R=" + String(R) + "<br>";
+//    debug += "R=" + String(R) + "<br>";
     int brightness = pow (2, (val / R)) - 1;
     // Set the LED output to the calculated brightness
-    debug += "AnalogWrite(" + String(led_range-brightness) + ")<br><br>";
+//    debug += "AnalogWrite(" + String(led_range-brightness) + ")<br><br>";
     analogWrite(led_pin, led_range - brightness);
 
 }
@@ -115,7 +115,7 @@ void setup(void){
     server.on("/toggle",      http_toggle);
 
     server.on("/when_closed", http_when_closed);
-    server.on("/time",        http_time);
+    server.on("/uptime",      http_uptime);
 
     server.onNotFound(handleNotFound);
     server.begin();
@@ -140,7 +140,7 @@ void setup(void){
             ledRamp(0.8*led_range,0,2000,30);
         });
     ArduinoOTA.onProgress([](unsigned long int progress, unsigned long int total) {
-            debug += "ArduinoOTA.onProgress(" + String(progress) + ", " + String(total) + ")<br><br>";
+//            debug += "ArduinoOTA.onProgress(" + String(progress) + ", " + String(total) + ")<br><br>";
 
             Serial.printf("Progress: %u%%\r", (progress / (total / 100)));
             ledBright(progress / (total/ led_range));
@@ -198,7 +198,7 @@ void distanceData(){
 int isOpen() {
     distanceData();
     int content;
-    if (distance < 10) { // 10cm is the cutoff for sensor distance to door to consider it closed
+    if (distance < 30) { // 30cm is the cutoff for sensor distance to door to consider it closed
         content = 0;
     } else if (millis()/1000 <= timeLastClosed + 20) { // 10 seconds delay before start closing + 10 seconds duration to close
         content = -1; // unknown, but still open, so tests as true in a simple boolean test
@@ -282,7 +282,7 @@ void http_when_closed() {
     server.send(200, "text/html", content);
 }
 
-void http_time() {
+void http_uptime() {
     String content;
     content = String(millis()/1000);
 
