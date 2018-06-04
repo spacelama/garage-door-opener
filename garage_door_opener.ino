@@ -18,7 +18,9 @@
 #include <WiFiUdp.h>
 #include <ArduinoOTA.h>
 
-const char* ssid = "ASIO van";
+#include "Switch.h"
+
+const char* ssid = "Asio2.4";
 const char* password = "";
 const char* host = "shed";
 
@@ -58,18 +60,26 @@ void ledErrorBlink(unsigned int repeat, unsigned int d1, unsigned int d2) {
 }
 
 // defines pins numbers trigger and echo
-const int trigPin = D3;
-const int echoPin = D2;
-const int relayPin = D1;
-const int led = LED_BUILTIN;
+const byte trigPin = D3;
+const byte echoPin = D2;
+const byte relayPin = D1;
+const byte buzzerPin = D7;
+const byte mainButtonPin = D6;
+const byte led = LED_BUILTIN;
 
 // defines variables
 long duration;
 float distance;
-unsigned long timeLastClosed;
+
+unsigned long when_to_close = 0;
+unsigned long time_last_closed = 0;
+unsigned long time_started_moving = 0;
+unsigned long time_to_finish_move = 15000; //FIXME: time it
 
 ESP8266WebServer server(80);
 NewPing sonar(trigPin, echoPin, 200);
+
+Switch mainButton = Switch(mainButtonPin);  // Switch between a digital pin and GND
 
 void setup(void){
     // Calculate the R variable (only needs to be done once at setup)
@@ -85,7 +95,11 @@ void setup(void){
     pinMode(trigPin, OUTPUT); // Sets the trigPin as an Output
     pinMode(echoPin, INPUT); // Sets the echoPin as an Input
     pinMode(relayPin, OUTPUT);
+    pinMode(buzzerPin, OUTPUT);
 
+    digitalWrite(D8, LOW);  // unused, reset pin, assign to known state
+    pinMode(D8, OUTPUT);
+    
     Serial.begin(115200);
     Serial.println("Booting");
 
@@ -170,6 +184,22 @@ void setup(void){
 void loop(void){
     server.handleClient();
     ArduinoOTA.handle();
+
+    if (when_to_close &&         // yeah, there's 1 in 4 billion
+                                 // chance the time to reset is going
+                                 // to correspond to the wraparound
+                                 // time
+        (millis() > when_to_close)) {
+        toggle();
+        when_to_close=0;
+    }
+    if (!in_motion()) {
+        time_started_moving=0;   // yeah, there's 1 in 4 billion
+                                 // chance the time to reset is going
+                                 // to correspond to the wraparound
+                                 // time
+    }
+    pollButtons();
 }
 
 void distanceData(){
@@ -200,7 +230,8 @@ int isOpen() {
     int content;
     if (distance < 30) { // 30cm is the cutoff for sensor distance to door to consider it closed
         content = 0;
-    } else if (millis()/1000 <= timeLastClosed + 20) { // 10 seconds delay before start closing + 10 seconds duration to close
+    } else if (time_last_closed &&
+               (millis() < time_last_closed + time_to_finish_move)) {
         content = -1; // unknown, but still open, so tests as true in a simple boolean test
     } else {
         content = 1;
@@ -209,20 +240,90 @@ int isOpen() {
 }
 
 void toggle() {
+    beep(200);
+
+    Serial.println("toggling opener");
+    time_started_moving=millis();
     digitalWrite(relayPin, HIGH); // turn on relay with voltage HIGH
     ledBright(led_range);
-
     delay(200);
-
     digitalWrite(relayPin, LOW);  // turn off relay with voltage LOW
     ledBright(2);
 }
 
+bool in_motion() {
+    return (time_started_moving &&
+            (millis() < time_started_moving + time_to_finish_move));
+}
+
+void beep(int time) {
+    Serial.println("beeping");
+
+    // From Do_Re_Mi
+//    analogWriteRange(2093); - nope, set by LED
+//    analogWrite(buzzerPin, 512);
+    analogWrite(buzzerPin, 100/4);
+//    digitalWrite(buzzerPin, HIGH);
+    delay(time);
+    digitalWrite(buzzerPin, LOW);
+}
+
+void pollButtons() {
+    // Read buttons
+    mainButton.poll();
+
+    if (mainButton.switched()) {
+        Serial.println("main button switched");
+    }
+
+    if (mainButton.pushed()) {
+        Serial.println("main button pushed");
+        if (in_motion()) {
+            toggle();
+            Serial.println("Reversing direction immediately because was still in motion");
+            beep(100);
+            delay(100);
+            beep(100);
+            delay(100);
+            beep(500);
+        } else {
+            beep(500);
+            if (when_to_close) {
+                delay(500);
+                beep(500);
+            when_to_close=0;
+            Serial.println("Cancelled");
+            } else {
+                if (isOpen()) {
+                    Serial.println("Waiting 5 seconds before closing");
+                    //FIXME: should work out how to turn the light on without toggling door (and then turn light on first before closing door).  Or get codes out about whether door open or closed.  Also work out how to extend ontime of light
+
+                    when_to_close = millis() + 5000;
+                } else {
+                    toggle();
+                    Serial.println("Toggled");
+                }
+            }
+        }
+    }
+
+    if (mainButton.longPress()) {
+        Serial.println("main button longPress");
+    }
+
+    if (mainButton.doubleClick()) {
+        Serial.println("main button doubleClick");
+    }
+
+    if (mainButton.released()) {
+        Serial.println("main button released\n");
+    }
+}
 
 void http_open() {
     String content;
     if (!isOpen()) {
-        timeLastClosed = 0;
+        time_last_closed = 0;
         content = "opening";
         toggle();
         ledRamp(0,0.8*led_range,1000,30);
@@ -236,7 +337,7 @@ void http_open() {
 void http_close() {
     String content;
     if (isOpen()>0) {
-        timeLastClosed = millis()/1000;
+        time_last_closed = millis();
         content = "closing";
         toggle();
         ledRamp(0.8*led_range,0,1000,30);
@@ -263,10 +364,10 @@ void http_distance() {
 void http_toggle() {
     String content;
     if (isOpen()) {
-        timeLastClosed = millis()/1000;
+        time_last_closed = millis();
         content = "closing";
     } else {
-        timeLastClosed = 0;
+        time_last_closed = 0;
         content = "opening";
     }
     toggle();
@@ -276,7 +377,7 @@ void http_toggle() {
 
 void http_when_closed() {
     String content;
-    content = String(timeLastClosed);
+    content = String(time_last_closed);
 
     content += debug; debug="";
     server.send(200, "text/html", content);
