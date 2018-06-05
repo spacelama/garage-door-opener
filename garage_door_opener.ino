@@ -193,7 +193,9 @@ void loop(void){
         toggle();
         when_to_close=0;
     }
-    if (!in_motion()) {
+    if (time_started_moving && !in_motion()) {
+        Serial.println("Assuming door has stopped moving by now");
+        beep(30);
         time_started_moving=0;   // yeah, there's 1 in 4 billion
                                  // chance the time to reset is going
                                  // to correspond to the wraparound
@@ -241,6 +243,12 @@ int isOpen() {
 
 void toggle() {
     beep(200);
+
+    if (isOpen()>0) {
+        time_last_closed = millis();
+    } else {
+        time_last_closed = 0;
+    }
 
     Serial.println("toggling opener");
     time_started_moving=millis();
@@ -291,13 +299,16 @@ void pollButtons() {
             if (when_to_close) {
                 delay(500);
                 beep(500);
-            when_to_close=0;
-            Serial.println("Cancelled");
+                when_to_close=0;
+                Serial.println("Cancelled");
             } else {
-                if (isOpen()) {
+                if (isOpen()>0) {
                     Serial.println("Waiting 5 seconds before closing");
-                    //FIXME: should work out how to turn the light on without toggling door (and then turn light on first before closing door).  Or get codes out about whether door open or closed.  Also work out how to extend ontime of light
-
+                    //FIXME: should work out how to turn the light on
+                    //without toggling door (and then turn light on
+                    //first before closing door).  Or get codes out
+                    //about whether door open or closed.  Also work
+                    //out how to extend ontime of light
                     when_to_close = millis() + 5000;
                 } else {
                     toggle();
@@ -323,7 +334,6 @@ void pollButtons() {
 void http_open() {
     String content;
     if (!isOpen()) {
-        time_last_closed = 0;
         content = "opening";
         toggle();
         ledRamp(0,0.8*led_range,1000,30);
@@ -337,7 +347,6 @@ void http_open() {
 void http_close() {
     String content;
     if (isOpen()>0) {
-        time_last_closed = millis();
         content = "closing";
         toggle();
         ledRamp(0.8*led_range,0,1000,30);
@@ -364,10 +373,8 @@ void http_distance() {
 void http_toggle() {
     String content;
     if (isOpen()) {
-        time_last_closed = millis();
         content = "closing";
     } else {
-        time_last_closed = 0;
         content = "opening";
     }
     toggle();
