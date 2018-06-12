@@ -72,6 +72,11 @@ long duration;
 float distance;
 
 unsigned long when_to_close = 0;
+
+const int max_beep = 10;
+unsigned long when_to_beep_off[max_beep] = {0};
+unsigned long when_to_beep_on[max_beep] = {0};
+
 unsigned long time_last_closed = 0;
 unsigned long time_started_moving = 0;
 unsigned long time_to_finish_move = 15000; //FIXME: time it
@@ -79,7 +84,99 @@ unsigned long time_to_finish_move = 15000; //FIXME: time it
 ESP8266WebServer server(80);
 NewPing sonar(trigPin, echoPin, 200);
 
-Switch mainButton = Switch(mainButtonPin);  // Switch between a digital pin and GND
+Switch mainButton = Switch(mainButtonPin,INPUT_PULLUP,LOW,50,200);  // Switch between a digital pin and GND
+
+/********************************************************
+/*  Debug Print                                         *
+/********************************************************/
+void dbg_printf ( const char *format, ... )
+{
+
+    static char sbuf[1400];                                                     // For debug lines
+    va_list varArgs;                                                            // For variable number of params
+
+    va_start ( varArgs, format );                                               // Prepare parameters
+    vsnprintf ( sbuf, sizeof ( sbuf ), format, varArgs );                       // Format the message
+    va_end ( varArgs );                                                         // End of using parameters
+
+    Serial.print ( sbuf );
+
+}
+
+
+/********************************************************
+/*  Handle WiFi events                                  *
+/********************************************************/
+void eventWiFi(WiFiEvent_t event) {
+     
+    switch(event) {
+      case WIFI_EVENT_STAMODE_CONNECTED:
+          dbg_printf("[WiFi] %d, Connected\n", event);
+          break;
+    
+      case WIFI_EVENT_STAMODE_DISCONNECTED:
+          dbg_printf("[WiFi] %d, Disconnected - Status %d, %s\n", event, WiFi.status(), connectionStatus( WiFi.status() ).c_str() );      
+          break;
+    
+      case WIFI_EVENT_STAMODE_AUTHMODE_CHANGE:
+          dbg_printf("[WiFi] %d, AuthMode Change\n", event);
+          break;
+    
+      case WIFI_EVENT_STAMODE_GOT_IP:
+          dbg_printf("[WiFi] %d, Got IP\n", event);
+          break;
+    
+      case WIFI_EVENT_STAMODE_DHCP_TIMEOUT:
+          dbg_printf("[WiFi] %d, DHCP Timeout\n", event);
+          break;
+    
+      case WIFI_EVENT_SOFTAPMODE_STACONNECTED:
+          dbg_printf("[AP] %d, Client Connected\n", event);
+          break;
+    
+      case WIFI_EVENT_SOFTAPMODE_STADISCONNECTED:
+          dbg_printf("[AP] %d, Client Disconnected\n", event);
+          break;
+    
+      case WIFI_EVENT_SOFTAPMODE_PROBEREQRECVED:
+//      dbg_printf("[AP] %d, Probe Request Recieved\n", event);
+          break;
+    }
+  
+}
+
+/********************************************************
+/*  WiFi Connection Status                              *
+/********************************************************/
+String connectionStatus ( int which )
+{
+    switch ( which )
+    {
+      case WL_CONNECTED:
+          return "Connected";
+          break;
+
+      case WL_NO_SSID_AVAIL:
+          return "Network not availible";
+          break;
+
+      case WL_CONNECT_FAILED:
+          return "Wrong password";
+          break;
+
+      case WL_IDLE_STATUS:
+          return "Idle status";
+          break;
+
+      case WL_DISCONNECTED:
+          return "Disconnected";
+          break;
+
+      default:
+          return "Unknown";
+          break;
+    }
+}
 
 void setup(void){
     // Calculate the R variable (only needs to be done once at setup)
@@ -99,9 +196,13 @@ void setup(void){
 
     digitalWrite(D8, LOW);  // unused, reset pin, assign to known state
     pinMode(D8, OUTPUT);
-    
+
     Serial.begin(115200);
     Serial.println("Booting");
+
+//    WiFi.setAutoConnect(true);  // Autoconnect to last known Wifi on startup
+//    WiFi.setAutoReconnect(true);
+//    WiFi.onEvent(eventWiFi);      // Handle WiFi event
 
     WiFi.mode(WIFI_STA);
     WiFi.begin(ssid, password);
@@ -188,37 +289,50 @@ void loop(void){
     if (when_to_close &&         // yeah, there's 1 in 4 billion
                                  // chance the time to reset is going
                                  // to correspond to the wraparound
-                                 // time
+                                 // time and we end up doing nothing
         (millis() > when_to_close)) {
         toggle();
         when_to_close=0;
     }
+    for (int i=0; i < max_beep; i++) {
+        if (when_to_beep_on[i] &&
+            (millis() > when_to_beep_on[i])) {
+            beep(-1);
+            when_to_beep_on[i]=0;
+        }
+        if (when_to_beep_off[i] &&
+            (millis() > when_to_beep_off[i])) {
+            beep(0);
+            when_to_beep_off[i]=0;
+        }
+    }
+        
     if (time_started_moving && !in_motion()) {
         Serial.println("Assuming door has stopped moving by now");
         beep(30);
         time_started_moving=0;   // yeah, there's 1 in 4 billion
                                  // chance the time to reset is going
                                  // to correspond to the wraparound
-                                 // time
+                                 // time and we end up doing nothing
     }
     pollButtons();
 }
 
 void distanceData(){
 /*    digitalWrite(trigPin, LOW);
-    delayMicroseconds(2);
+      delayMicroseconds(2);
   
-    // Sets the trigPin on HIGH state for 10 micro seconds
-    digitalWrite(trigPin, HIGH);
-    delayMicroseconds(10);
-    digitalWrite(trigPin, LOW);
+      // Sets the trigPin on HIGH state for 10 micro seconds
+      digitalWrite(trigPin, HIGH);
+      delayMicroseconds(10);
+      digitalWrite(trigPin, LOW);
   
-    // Reads the echoPin, returns the sound wave travel time in microseconds
-    duration = pulseIn(echoPin, HIGH);
+      // Reads the echoPin, returns the sound wave travel time in microseconds
+      duration = pulseIn(echoPin, HIGH);
   
-    // Calculating the distance
-    distance= (duration*0.034)/2;
-    */
+      // Calculating the distance
+      distance= (duration*0.034)/2;
+*/
     ledBright(led_range);
     distance = sonar.ping_median(5)*0.034/2;
     if (distance < 1) {
@@ -264,16 +378,25 @@ bool in_motion() {
             (millis() < time_started_moving + time_to_finish_move));
 }
 
+// time = 0 -> turn off
+// time < 0 -> turn on
+// time > 0 -> turn on then off after time
 void beep(int time) {
     Serial.println("beeping");
 
     // From Do_Re_Mi
 //    analogWriteRange(2093); - nope, set by LED
 //    analogWrite(buzzerPin, 512);
-    analogWrite(buzzerPin, 100/4);
+    if (time != 0) {
+        analogWrite(buzzerPin, 100/4);
 //    digitalWrite(buzzerPin, HIGH);
-    delay(time);
-    digitalWrite(buzzerPin, LOW);
+    }
+    if (time > 0) {
+        delay(time);
+    }
+    if (time >= 0) {
+        digitalWrite(buzzerPin, LOW);
+    }
 }
 
 void pollButtons() {
@@ -286,6 +409,10 @@ void pollButtons() {
 
     if (mainButton.pushed()) {
         Serial.println("main button pushed");
+    }
+
+    if (mainButton.longPress()) {
+        Serial.println("main button longPress");
         if (in_motion()) {
             toggle();
             Serial.println("Reversing direction immediately because was still in motion");
@@ -295,8 +422,8 @@ void pollButtons() {
             delay(100);
             beep(500);
         } else {
-            beep(500);
             if (when_to_close) {
+                beep(500);
                 delay(500);
                 beep(500);
                 when_to_close=0;
@@ -309,17 +436,30 @@ void pollButtons() {
                     //first before closing door).  Or get codes out
                     //about whether door open or closed.  Also work
                     //out how to extend ontime of light
-                    when_to_close = millis() + 5000;
+                    long int now=millis();
+                    when_to_close = now + 5000;
+
+                    beep(-1);
+                    when_to_beep_off[0] = now + 1500;
+
+                    when_to_beep_on [1] = now + 2000;
+                    when_to_beep_off[1] = now + 3000;
+
+                    when_to_beep_on [2] = now + 3500;
+                    when_to_beep_off[2] = now + 4000;
+
+                    when_to_beep_on [3] = now + 4350;
+                    when_to_beep_off[3] = now + 4550;
+
+                    when_to_beep_on [4] = now + 4800;
+                    when_to_beep_off[4] = now + 4900;
                 } else {
+                    beep(500);
                     toggle();
                     Serial.println("Toggled");
                 }
             }
         }
-    }
-
-    if (mainButton.longPress()) {
-        Serial.println("main button longPress");
     }
 
     if (mainButton.doubleClick()) {
@@ -341,7 +481,7 @@ void http_open() {
         content = "already opened";
     }
     content += debug; debug="";
-    server.send(200, "text/html", content);
+    server.send(200, "text/html", content+"\n");
 }
 
 void http_close() {
@@ -354,20 +494,20 @@ void http_close() {
         content = "already closed";
     }        
     content += debug; debug="";
-    server.send(200, "text/html", content);
+    server.send(200, "text/html", content+"\n");
 }
 
 void http_isopen() {
     String content = String(isOpen());
     content += debug; debug="";
-    server.send(200, "text/html", content);
+    server.send(200, "text/html", content+"\n");
 }
 
 void http_distance() {
     distanceData();
     String content = String(distance);
     content += debug; debug="";
-    server.send(200, "text/html", content);
+    server.send(200, "text/html", content+"\n");
 }
 
 void http_toggle() {
@@ -379,7 +519,7 @@ void http_toggle() {
     }
     toggle();
     content += debug; debug="";
-    server.send(200, "text/html", content);
+    server.send(200, "text/html", content+"\n");
 }
 
 void http_when_closed() {
@@ -387,7 +527,7 @@ void http_when_closed() {
     content = String(time_last_closed);
 
     content += debug; debug="";
-    server.send(200, "text/html", content);
+    server.send(200, "text/html", content+"\n");
 }
 
 void http_uptime() {
@@ -395,7 +535,7 @@ void http_uptime() {
     content = String(millis()/1000);
 
     content += debug; debug="";
-    server.send(200, "text/html", content);
+    server.send(200, "text/html", content+"\n");
 }
 
 /* void webserver() { */
