@@ -70,7 +70,8 @@ const byte led = LED_BUILTIN;
 
 // defines variables
 long duration;
-float distance;
+unsigned long distance_us;
+unsigned int distance;
 
 unsigned long when_to_close = 0;
 
@@ -225,15 +226,12 @@ void distanceData(){
       distance= (duration*0.034)/2;
 */
     ledBright(led_range);
-//FIXME:    float distance1 = sonar.ping_median(5)*0.034/2;
-//FIXME:    float distance2 = sonar.ping_median(5)*0.034/2;
-//FIXME:    float distance3 = sonar.ping_median(5)*0.034/2;
-//FIXME:    float distance4 = sonar.ping_median(5)*0.034/2;
-//FIXME:    float distance5 = sonar.ping_median(5)*0.034/2;
-    distance = sonar.ping_median(5)*0.034/2;
+    distance_us = sonar.ping_median(5, 1000); // *0.034/2;
     
-    if (distance < 1) {
+    if (distance_us == NO_ECHO) {
         distance = 1000;
+    } else {
+        distance = sonar.convert_cm(distance_us);
     }
     ledBright(1);
 }
