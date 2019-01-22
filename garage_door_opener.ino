@@ -72,6 +72,7 @@ const byte led = LED_BUILTIN;
 long duration;
 unsigned long distance_us;
 unsigned int distance;
+int isopen=0;
 
 unsigned long when_to_close = 0;
 
@@ -227,7 +228,7 @@ void distanceData(){
 */
     ledBright(led_range);
     distance_us = sonar.ping_median(5, 1000); // *0.034/2;
-    
+
     if (distance_us == NO_ECHO) {
         distance = 1000;
     } else {
@@ -237,17 +238,24 @@ void distanceData(){
 }
 
 int isOpen() {
-    distanceData();
-    int content;
-    if (distance < 30) { // 30cm is the cutoff for sensor distance to door to consider it closed
-        content = 0;
-    } else if (time_last_closed &&
-               (millis() < time_last_closed + time_to_finish_move)) {
-        content = -1; // unknown, but still open, so tests as true in a simple boolean test
-    } else {
-        content = 1;
+    // try up to 5 times - if all 5 times disagree with last reading,
+    // then accept it.  Else keep the old reading
+    int wasopen = isopen;
+    for (int i=0;i<5;i++) {
+        distanceData();
+        if (distance < 30) { // 30cm is the cutoff for sensor distance to door to consider it closed
+            isopen = 0;
+        } else if (time_last_closed &&
+                   (millis() < time_last_closed + time_to_finish_move)) {
+            isopen = -1; // unknown, but still open, so tests as true in a simple boolean test
+        } else {
+            isopen = 1;
+        }
+        if (isopen == wasopen) {
+            break;
+        }
     }
-    return content;
+    return isopen;
 }
 
 void toggle() {
