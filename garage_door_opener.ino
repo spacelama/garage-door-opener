@@ -28,7 +28,7 @@ const char* host = "shed";
 int led_pin = LED_BUILTIN;
 int led_range = 100;
 
-String debug = ""; 
+String debug = "";
 
 // https://diarmuid.ie/blog/pwm-exponential-led-fading-on-arduino-or-other-platforms/
 float R;
@@ -73,6 +73,7 @@ long duration;
 unsigned long distance_us;
 unsigned int distance;
 int isopen=0;
+String retries_str;
 
 unsigned long when_to_close = 0;
 
@@ -241,7 +242,8 @@ int isOpen() {
     // try up to 5 times - if all 5 times disagree with last reading,
     // then accept it.  Else keep the old reading
     int wasopen = isopen;
-    for (int i=0;i<5;i++) {
+    retries_str="";
+    for (int i=0;i<10;i++) {
         distanceData();
         if (distance < 30) { // 30cm is the cutoff for sensor distance to door to consider it closed
             isopen = 0;
@@ -251,6 +253,10 @@ int isOpen() {
         } else {
             isopen = 1;
         }
+        if (retries_str != "") {
+            retries_str+=" ";
+        }
+        retries_str+=distance;
         if (isopen == wasopen) {
             break;
         }
@@ -259,8 +265,6 @@ int isOpen() {
 }
 
 void toggle() {
-    beep(200);
-
     if (isOpen()>0) {
         time_last_closed = millis();
     } else {
@@ -271,7 +275,8 @@ void toggle() {
     time_started_moving=millis();
     digitalWrite(relayPin, HIGH); // turn on relay with voltage HIGH
     ledBright(led_range);
-    delay(200);
+    beep(200);
+//    delay(200);
     digitalWrite(relayPin, LOW);  // turn off relay with voltage LOW
     ledBright(2);
 }
@@ -344,8 +349,8 @@ void pollButtons() {
                     when_to_beep_on [4] = now + 4800;
                     when_to_beep_off[4] = now + 4900;
                 } else {
-                    beep(500);
                     toggle();
+                    beep(500);
                     Serial.println("Toggled");
                 }
             }
@@ -375,7 +380,8 @@ void http_close() {
 }
 
 void http_isopen() {
-    String content = String(isOpen()) + " # " + String(distance);
+    String content = String(isOpen());
+    content += " # " + String(distance) + " (" + retries_str + ")";
     content += debug; debug="";
     server.send(200, "text/html", content+"\n");
 }
