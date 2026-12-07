@@ -3,13 +3,15 @@
  *  by author Irwan
  *  published on www.likecircuit.com
  *  version 1.0
- *  
+ *
  *  Incorporating Relay Shield - Blink
  *  and OTA
- *  
+ *
  * Relay Shield transistor closes relay when D1 is HIGH
  */
- 
+
+#include <Arduino.h>
+
 #include <NewPing.h>
 #include <ESP8266WiFi.h>
 #include <WiFiClient.h>
@@ -19,16 +21,17 @@
 #include <ArduinoOTA.h>
 
 #include "Switch.h"
+#include "secrets.h"
 
 const char* ssid = "Asio2.4";
-const char* password = "";
-const char* ota_password = "";
 const char* host = "shed";
 
 int led_pin = LED_BUILTIN;
 int led_range = 100;
 
 String debug = "";
+
+bool otaInProgress = false;
 
 // https://diarmuid.ie/blog/pwm-exponential-led-fading-on-arduino-or-other-platforms/
 float R;
@@ -48,7 +51,7 @@ void ledRamp(int start, int finish, unsigned int duration, unsigned int steps) {
     {
         ledBright(start + (finish-start)*int(i)/int(steps));
         delay(duration/steps);
-    }    
+    }
 }
 void ledErrorBlink(unsigned int repeat, unsigned int d1, unsigned int d2) {
     for (int i=0;i<repeat;i++)
@@ -57,7 +60,7 @@ void ledErrorBlink(unsigned int repeat, unsigned int d1, unsigned int d2) {
         delay(d1);
         ledBright(0);
         delay(d2);
-    }    
+    }
 }
 
 // defines pins numbers trigger and echo
@@ -146,41 +149,41 @@ String connectionStatus ( int which )
 /*  Handle WiFi events                                  *
 /********************************************************/
 void eventWiFi(WiFiEvent_t event) {
-     
+
     switch(event) {
       case WIFI_EVENT_STAMODE_CONNECTED:
           dbg_printf("[WiFi] %d, Connected\n", event);
           break;
-    
+
       case WIFI_EVENT_STAMODE_DISCONNECTED:
-          dbg_printf("[WiFi] %d, Disconnected - Status %d, %s\n", event, WiFi.status(), connectionStatus( WiFi.status() ).c_str() );      
+          dbg_printf("[WiFi] %d, Disconnected - Status %d, %s\n", event, WiFi.status(), connectionStatus( WiFi.status() ).c_str() );
           break;
-    
+
       case WIFI_EVENT_STAMODE_AUTHMODE_CHANGE:
           dbg_printf("[WiFi] %d, AuthMode Change\n", event);
           break;
-    
+
       case WIFI_EVENT_STAMODE_GOT_IP:
           dbg_printf("[WiFi] %d, Got IP\n", event);
           break;
-    
+
       case WIFI_EVENT_STAMODE_DHCP_TIMEOUT:
           dbg_printf("[WiFi] %d, DHCP Timeout\n", event);
           break;
-    
+
       case WIFI_EVENT_SOFTAPMODE_STACONNECTED:
           dbg_printf("[AP] %d, Client Connected\n", event);
           break;
-    
+
       case WIFI_EVENT_SOFTAPMODE_STADISCONNECTED:
           dbg_printf("[AP] %d, Client Disconnected\n", event);
           break;
-    
+
       case WIFI_EVENT_SOFTAPMODE_PROBEREQRECVED:
 //      dbg_printf("[AP] %d, Probe Request Recieved\n", event);
           break;
     }
-  
+
 }
 
 
@@ -215,15 +218,15 @@ void beep(int time) {
 void distanceData(){
 /*    digitalWrite(trigPin, LOW);
       delayMicroseconds(2);
-  
+
       // Sets the trigPin on HIGH state for 10 micro seconds
       digitalWrite(trigPin, HIGH);
       delayMicroseconds(10);
       digitalWrite(trigPin, LOW);
-  
+
       // Reads the echoPin, returns the sound wave travel time in microseconds
       duration = pulseIn(echoPin, HIGH);
-  
+
       // Calculating the distance
       distance= (duration*0.034)/2;
 */
@@ -374,7 +377,7 @@ void http_close() {
         ledRamp(0.8*led_range,0,1000,30);
     } else {
         content = "already closed";
-    }        
+    }
     content += debug; debug="";
     server.send(200, "text/html", content+"\n");
 }
@@ -523,7 +526,7 @@ void setup(void){
     server.onNotFound(handleNotFound);
     server.begin();
     Serial.println("HTTP server started");
-    
+
     ledRamp(0,led_range,80,30);
 
     // Port defaults to 8266
@@ -533,8 +536,9 @@ void setup(void){
     ArduinoOTA.setPassword(ota_password);
 
     ArduinoOTA.setHostname(host);
-    ArduinoOTA.onStart([]() { // switch off PWM during upgrade
+    ArduinoOTA.onStart([]() { // switch off PWM during upgrade (and you want to switch off any other heavy processing too)
             analogWrite(led_pin,0);
+            otaInProgress = true;
         });
 
     ArduinoOTA.onEnd([]() { // do a fancy thing with our board led at end
@@ -556,7 +560,7 @@ void setup(void){
             else if (error == OTA_CONNECT_ERROR) Serial.println("Connect Failed");
             else if (error == OTA_RECEIVE_ERROR) Serial.println("Receive Failed");
             else if (error == OTA_END_ERROR) Serial.println("End Failed");
-            ledErrorBlink(10, 500,200); 
+            ledErrorBlink(10, 500,200);
             ESP.restart();
         });
 
@@ -573,6 +577,7 @@ void setup(void){
 void loop(void){
     server.handleClient();
     ArduinoOTA.handle();
+    if (otaInProgress) return; // Stop all other tasks during upload
 
     // FIXME: do a poll to see whether can ping router.  if can't
     // repeatedly ping, fail over to other access point, and return
@@ -600,7 +605,7 @@ void loop(void){
             when_to_beep_off[i]=0;
         }
     }
-        
+
     if (time_started_moving && !in_motion()) {
         Serial.println("Assuming door has stopped moving by now");
         beep(30);
