@@ -1,4 +1,3 @@
 # PlatformIO build artifacts and downloaded libraries
 .pio/
 secrets.ini
-include/secrets.h

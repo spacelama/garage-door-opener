@@ -14,6 +14,7 @@
 
 #include <NewPing.h>
 #include <ESP8266WiFi.h>
+#include "template.h"
 #include <WiFiClient.h>
 #include <ESP8266WebServer.h>
 #include <ESP8266mDNS.h>
@@ -21,47 +22,14 @@
 #include <ArduinoOTA.h>
 
 #include "Switch.h"
-#include "secrets.h"
 
-const char* ssid = "Asio2.4";
-const char* host = "shed";
+#ifndef GIT_VERSION
+#define GIT_VERSION "unknown"
+#endif
+
+String CODE_VERSION = GIT_VERSION;
 
 int led_pin = LED_BUILTIN;
-int led_range = 100;
-
-String debug = "";
-
-bool otaInProgress = false;
-
-// https://diarmuid.ie/blog/pwm-exponential-led-fading-on-arduino-or-other-platforms/
-float R;
-
-void ledBright(unsigned int val) {
-//    debug += "ledBright(" + String(val) + ")<br>";
-//    analogWrite(led_pin, led_range-val);
-//    debug += "R=" + String(R) + "<br>";
-    int brightness = pow (2, (val / R)) - 1;
-    // Set the LED output to the calculated brightness
-//    debug += "AnalogWrite(" + String(led_range-brightness) + ")<br><br>";
-    analogWrite(led_pin, led_range - brightness);
-
-}
-void ledRamp(int start, int finish, unsigned int duration, unsigned int steps) {
-    for (int i=0;i<steps;i++)
-    {
-        ledBright(start + (finish-start)*int(i)/int(steps));
-        delay(duration/steps);
-    }
-}
-void ledErrorBlink(unsigned int repeat, unsigned int d1, unsigned int d2) {
-    for (int i=0;i<repeat;i++)
-    {
-        ledBright(led_range);
-        delay(d1);
-        ledBright(0);
-        delay(d2);
-    }
-}
 
 // defines pins numbers trigger and echo
 const byte trigPin = D3;
@@ -86,106 +54,14 @@ unsigned long when_to_beep_on[max_beep] = {0};
 
 unsigned long time_last_closed = 0;
 unsigned long time_started_moving = 0;
+
+// FIXME: tune this for the new door
 unsigned long time_to_finish_move = 15000;
 
 ESP8266WebServer server(80);
 NewPing sonar(trigPin, echoPin, 200);
 
 Switch mainButton = Switch(mainButtonPin,INPUT_PULLUP,LOW,50,200);  // Switch between a digital pin and GND
-
-/********************************************************
-/*  Debug Print                                         *
-/********************************************************/
-void dbg_printf ( const char *format, ... )
-{
-
-    static char sbuf[1400];                                                     // For debug lines
-    va_list varArgs;                                                            // For variable number of params
-
-    va_start ( varArgs, format );                                               // Prepare parameters
-    vsnprintf ( sbuf, sizeof ( sbuf ), format, varArgs );                       // Format the message
-    va_end ( varArgs );                                                         // End of using parameters
-
-    Serial.print ( sbuf );
-
-}
-
-
-/********************************************************
-/*  WiFi Connection Status                              *
-/********************************************************/
-String connectionStatus ( int which )
-{
-    switch ( which )
-    {
-      case WL_CONNECTED:
-          return "Connected";
-          break;
-
-      case WL_NO_SSID_AVAIL:
-          return "Network not availible";
-          break;
-
-      case WL_CONNECT_FAILED:
-          return "Wrong password";
-          break;
-
-      case WL_IDLE_STATUS:
-          return "Idle status";
-          break;
-
-      case WL_DISCONNECTED:
-          return "Disconnected";
-          break;
-
-      default:
-          return "Unknown";
-          break;
-    }
-}
-
-
-/********************************************************
-/*  Handle WiFi events                                  *
-/********************************************************/
-void eventWiFi(WiFiEvent_t event) {
-
-    switch(event) {
-      case WIFI_EVENT_STAMODE_CONNECTED:
-          dbg_printf("[WiFi] %d, Connected\n", event);
-          break;
-
-      case WIFI_EVENT_STAMODE_DISCONNECTED:
-          dbg_printf("[WiFi] %d, Disconnected - Status %d, %s\n", event, WiFi.status(), connectionStatus( WiFi.status() ).c_str() );
-          break;
-
-      case WIFI_EVENT_STAMODE_AUTHMODE_CHANGE:
-          dbg_printf("[WiFi] %d, AuthMode Change\n", event);
-          break;
-
-      case WIFI_EVENT_STAMODE_GOT_IP:
-          dbg_printf("[WiFi] %d, Got IP\n", event);
-          break;
-
-      case WIFI_EVENT_STAMODE_DHCP_TIMEOUT:
-          dbg_printf("[WiFi] %d, DHCP Timeout\n", event);
-          break;
-
-      case WIFI_EVENT_SOFTAPMODE_STACONNECTED:
-          dbg_printf("[AP] %d, Client Connected\n", event);
-          break;
-
-      case WIFI_EVENT_SOFTAPMODE_STADISCONNECTED:
-          dbg_printf("[AP] %d, Client Disconnected\n", event);
-          break;
-
-      case WIFI_EVENT_SOFTAPMODE_PROBEREQRECVED:
-//      dbg_printf("[AP] %d, Probe Request Recieved\n", event);
-          break;
-    }
-
-}
-
 
 bool in_motion() {
     return (time_started_moving &&
@@ -416,104 +292,12 @@ void http_when_closed() {
     server.send(200, "text/html", content+"\n");
 }
 
-void http_uptime() {
-    String content;
-    int uptime = millis()/1000;
-
-    int seconds = uptime;
-    int minutes = seconds/60;
-    int hours = minutes/60;
-    int days = hours/24;
-
-    seconds = seconds % 60;
-    minutes = minutes % 60;
-    hours = hours % 24;
-
-    // https://www.reddit.com/r/esp8266/wiki/faq
-    content = "Uptime: " +  String(uptime) + " (" + String(days) + " days " + String(hours) + ":" + String(minutes) + ":" + String(seconds) + ")\n" + "Memory: " + ESP.getFreeHeap();
-
-    content += debug; debug="";
-    server.send(200, "text/html", content+"\n");
+String http_uptime_stub() {
+    return "";
 }
 
-/* void webserver() { */
-/*     digitalWrite(relayPin, HIGH); // turn on relay with voltage HIGH */
-/*     digitalWrite(led, !digitalRead(led)); */
-/*     distanceData(); */
-/*     float rate = distance*0.02; */
-/*     String content = "<html> <head> <meta http-equiv='refresh' content='"; */
-/*     content += rate; */
-/*     content += "'> </head><body>"; */
-/*     content += "<center><h2>The distance is: "; */
-/*     content += distance; */
-/*     content += " cm </h2></center> </body></html>"; */
-/*     server.send(200, "text/html", content); */
-/*     delay(100); */
-/*     digitalWrite(relayPin, LOW);  // turn off relay with voltage LOW */
-/* } */
-
-void handleNotFound(){
-    digitalWrite(led, 1);
-    String message = "File Not Found\n\n";
-    server.send(404, "text/plain", message);
-    digitalWrite(led, 0);
-}
-
-
-void setup(void){
-    digitalWrite(D8, LOW);  // should be unused, reset pin, assign to known state
-    digitalWrite(D4, HIGH); // should be unused, reset pin, assign to known state
-//    digitalWrite(D3, HIGH); // should be unused, reset pin, assign to known state -- overridden by sonar
-
-
-//    pinMode(D3, OUTPUT);
-    pinMode(D4, OUTPUT);
-    pinMode(D8, OUTPUT);
-
-    // Calculate the R variable (only needs to be done once at setup)
-    R = (led_range * log10(2))/(log10(led_range));
-
-    pinMode(led_pin, OUTPUT);
-    analogWriteRange(led_range);
-
-    /* switch on led */
-//    digitalWrite(led_pin, LOW);
-    ledRamp(0,led_range,1000,30);
-
-    pinMode(trigPin, OUTPUT); // Sets the trigPin as an Output
-    pinMode(echoPin, INPUT); // Sets the echoPin as an Input
-    pinMode(relayPin, OUTPUT);
-    pinMode(buzzerPin, OUTPUT);
-
-    digitalWrite(D8, LOW);  // unused, reset pin, assign to known state
-    pinMode(D8, OUTPUT);
-
-    Serial.begin(115200);
-    Serial.println("Booting");
-
-//    WiFi.setAutoConnect(true);  // Autoconnect to last known Wifi on startup
-//    WiFi.setAutoReconnect(true);
-//    WiFi.onEvent(eventWiFi);      // Handle WiFi event
-
-    WiFi.mode(WIFI_STA);
-    WiFi.begin(ssid, password);
-
-    Serial.println("");
-
-    while (WiFi.waitForConnectResult() != WL_CONNECTED) {
-        Serial.println("Connection Failed! Rebooting...");
-        delay(5000);
-        ESP.restart();
-    }
-
-    Serial.println("");
-    Serial.print("Connected to ");
-    Serial.println(ssid);
-    Serial.print("IP address: ");
-    Serial.println(WiFi.localIP());
-
-    ledRamp(led_range,0,1000,30);
-
+void http_start_stub() {
+    server.on("/",            http_isopen);
     server.on("/open",        http_open);
     server.on("/close",       http_close);
     server.on("/isopen",      http_isopen);
@@ -521,70 +305,16 @@ void setup(void){
     server.on("/toggle",      http_toggle);
 
     server.on("/when_closed", http_when_closed);
-    server.on("/uptime",      http_uptime);
-
-    server.onNotFound(handleNotFound);
-    server.begin();
-    Serial.println("HTTP server started");
-
-    ledRamp(0,led_range,80,30);
-
-    // Port defaults to 8266
-    // ArduinoOTA.setPort(8266);
-
-    // No authentication by default
-    ArduinoOTA.setPassword(ota_password);
-
-    ArduinoOTA.setHostname(host);
-    ArduinoOTA.onStart([]() { // switch off PWM during upgrade (and you want to switch off any other heavy processing too)
-            analogWrite(led_pin,0);
-            otaInProgress = true;
-        });
-
-    ArduinoOTA.onEnd([]() { // do a fancy thing with our board led at end
-            ledRamp(0,0.8*led_range,1000,30);
-            ledRamp(0,0.8*led_range,1000,30);
-            ledRamp(0.8*led_range,0,2000,30);
-        });
-    ArduinoOTA.onProgress([](unsigned long int progress, unsigned long int total) {
-//            debug += "ArduinoOTA.onProgress(" + String(progress) + ", " + String(total) + ")<br><br>";
-
-            Serial.printf("Progress: %u%%\r", (progress / (total / 100)));
-            ledBright(progress / (total/ led_range));
-//            ledBright(progress % led_range);
-        });
-    ArduinoOTA.onError([](ota_error_t error) {
-            Serial.printf("Error[%u]: ", error);
-            if (error == OTA_AUTH_ERROR) Serial.println("Auth Failed");
-            else if (error == OTA_BEGIN_ERROR) Serial.println("Begin Failed");
-            else if (error == OTA_CONNECT_ERROR) Serial.println("Connect Failed");
-            else if (error == OTA_RECEIVE_ERROR) Serial.println("Receive Failed");
-            else if (error == OTA_END_ERROR) Serial.println("End Failed");
-            ledErrorBlink(10, 500,200);
-            ESP.restart();
-        });
-
-    /* setup the OTA server */
-    ArduinoOTA.begin();
-
-    Serial.println("Ready");
-    Serial.print("IP address: ");
-    Serial.println(WiFi.localIP());
-
-    ledBright(1);
 }
 
-void loop(void){
-    server.handleClient();
-    ArduinoOTA.handle();
-    if (otaInProgress) return; // Stop all other tasks during upload
+void setup_stub() {
+    pinMode(trigPin, OUTPUT); // Sets the trigPin as an Output
+    pinMode(echoPin, INPUT); // Sets the echoPin as an Input
+    pinMode(relayPin, OUTPUT);
+    pinMode(buzzerPin, OUTPUT);
+}
 
-    // FIXME: do a poll to see whether can ping router.  if can't
-    // repeatedly ping, fail over to other access point, and return
-    // health data with which AP we are connected to (along with a
-    // command trigger to fail over to other AP).  monitor that health
-    // data from a central location
-
+void loop_stub(){
     if (when_to_close &&         // yeah, there's 1 in 4 billion
                                  // chance the time to reset is going
                                  // to correspond to the wraparound
